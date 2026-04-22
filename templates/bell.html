@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teste de Bell — Emaranhamento Quântico</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --card:      #1c2333;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --green:     #3fb950;
+    --red:       #f85149;
+    --orange:    #d29922;
+    --purple:    #bc8cff;
+    --cyan:      #39d2c0;
+    --pink:      #f778ba;
+    --radius:    12px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; overflow-x: hidden;
+  }
+
+  /* ── Nav ── */
+  nav {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 24px; display: flex; gap: 0;
+  }
+  nav a {
+    color: var(--muted); text-decoration: none; padding: 12px 20px;
+    font-size: .85rem; font-weight: 600;
+    border-bottom: 2px solid transparent; transition: all .2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active { color: var(--pink); border-bottom-color: var(--pink); }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #161b22 0%, #251a2e 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px; display: flex; align-items: center;
+    justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px);
+  }
+  header h1 {
+    font-size: 1.3rem; font-weight: 600;
+    background: linear-gradient(90deg, var(--pink), var(--purple));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+  }
+
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .controls label {
+    font-size: .8rem; color: var(--muted);
+    display: flex; align-items: center; gap: 4px;
+  }
+  .controls input[type="number"] {
+    width: 72px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 5px 8px; font-size: .85rem;
+    text-align: center; transition: border-color .2s;
+  }
+  .controls input:focus { outline: none; border-color: var(--pink); }
+
+  .btn {
+    border: none; border-radius: 8px; padding: 7px 16px;
+    font-size: .85rem; font-weight: 600; cursor: pointer;
+    transition: all .2s; display: flex; align-items: center; gap: 5px;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn-start  { background: var(--green); color: #000; }
+  .btn-start:hover { background: #46d15a; }
+  .btn-pause  { background: var(--orange); color: #000; }
+  .btn-pause:hover { background: #e0a82e; }
+  .btn-stop   { background: var(--red); color: #fff; }
+  .btn-stop:hover  { background: #ff6b61; }
+  .btn-reset  { background: var(--border); color: var(--text); }
+  .btn-reset:hover { background: #444c56; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Status ── */
+  #statusBar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 8px 24px; font-size: .82rem; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #statusBar .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); transition: background .3s;
+  }
+  #statusBar .dot.running { background: var(--green); animation: pulse 1.5s infinite; }
+  #statusBar .dot.paused  { background: var(--orange); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Explain ── */
+  .explain {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin: 16px 24px 12px;
+    padding: 20px 24px; line-height: 1.7;
+  }
+  .explain h3 { color: var(--pink); margin-bottom: 8px; font-size: 1rem; }
+  .explain p { color: var(--muted); font-size: .88rem; }
+  .explain strong { color: var(--text); }
+  .explain .eq {
+    display: inline-block; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 10px; margin: 2px 4px; font-family: 'Consolas', monospace;
+    color: var(--pink); font-size: .85rem;
+  }
+
+  /* ── KPI ── */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px; padding: 8px 24px 8px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px; text-align: center;
+    transition: border-color .3s, box-shadow .3s;
+  }
+  .kpi:hover { border-color: var(--pink); box-shadow: 0 0 20px rgba(247,120,186,.08); }
+  .kpi .value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  .kpi .label {
+    font-size: .72rem; color: var(--muted); margin-top: 4px;
+    text-transform: uppercase; letter-spacing: .5px;
+  }
+  .kpi.pink   .value { color: var(--pink); }
+  .kpi.purple .value { color: var(--purple); }
+  .kpi.cyan   .value { color: var(--cyan); }
+  .kpi.green  .value { color: var(--green); }
+  .kpi.red    .value { color: var(--red); }
+  .kpi.orange .value { color: var(--orange); }
+  .kpi.blue   .value { color: var(--accent); }
+
+  /* CHSH badge */
+  .chsh-badge {
+    display: inline-block; padding: 3px 10px; border-radius: 6px;
+    font-size: .75rem; font-weight: 700; margin-left: 8px;
+    vertical-align: middle;
+  }
+  .chsh-badge.violation { background: rgba(247,120,186,.15); color: var(--pink); }
+  .chsh-badge.classical { background: rgba(139,148,158,.15); color: var(--muted); }
+
+  /* ── Charts ── */
+  .charts {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px; padding: 12px 24px 24px;
+  }
+  .chart-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    transition: border-color .3s;
+  }
+  .chart-card:hover { border-color: var(--pink); }
+  .chart-card.full { grid-column: 1 / -1; }
+
+  #footer {
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 10px 24px; text-align: center;
+    font-size: .82rem; color: var(--muted); min-height: 42px;
+  }
+  #footer strong { color: var(--text); }
+
+  @media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+
+  /* ── Tooltip ? ── */
+  .tip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--border); color: var(--muted);
+    font-size: .65rem; font-weight: 700; cursor: help;
+    margin-left: 4px; position: relative; vertical-align: middle;
+    transition: background .2s, color .2s;
+  }
+  .tip:hover { background: var(--pink); color: #fff; }
+  .tip .tiptext {
+    visibility: hidden; opacity: 0;
+    position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+    background: #1c2333; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px;
+    font-size: .78rem; font-weight: 400; color: var(--text);
+    width: 260px; line-height: 1.5; text-align: left;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    z-index: 200; transition: opacity .2s;
+    text-transform: none; letter-spacing: normal;
+  }
+  .tip:hover .tiptext { visibility: visible; opacity: 1; }
+  .explain h3.tech { color: var(--accent); }
+  .explain h3.intuit { color: var(--green); }
+  .explain + .explain { margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a href="/">⚛ Grover</a>
+  <a href="/walk">🚶 Quantum Walk</a>
+  <a href="/bell" class="active">🔔 Bell Test</a>
+  <a href="/teleport">🌀 Teletransporte</a>
+</nav>
+
+<!-- Header -->
+<header>
+  <h1>🔔 Teste de Bell — Desigualdade CHSH</h1>
+  <div class="controls">
+    <label>Ângulos <input type="number" id="inAngles" value="36" min="8" max="72"></label>
+    <label>Shots <input type="number" id="inShots" value="4096" min="256" step="512"></label>
+    <label>Intervalo (s) <input type="number" id="inInterval" value="0.4" min="0.1" step="0.1"></label>
+    <button class="btn btn-start" id="btnStart" onclick="doStart()">▶ Iniciar</button>
+    <button class="btn btn-pause" id="btnPause" onclick="doPause()" disabled>⏸ Pausar</button>
+    <button class="btn btn-stop"  id="btnStop"  onclick="doStop()"  disabled>⏹ Parar</button>
+    <button class="btn btn-reset" id="btnReset" onclick="doReset()">↻ Reset</button>
+  </div>
+</header>
+
+<!-- Status -->
+<div id="statusBar">
+  <span class="dot" id="statusDot"></span>
+  <span id="statusText">Pronto. Clique em Iniciar para varrer os ângulos.</span>
+</div>
+
+<!-- Explanation: Intuitive -->
+<div class="explain">
+  <h3 class="intuit">🧠 Explicação Simples</h3>
+  <p>
+    Imagine dois amigos, Alice e Bob, que recebem <strong>duas meias de um par</strong>.
+    Classicamente, se Alice abre e vê "meia esquerda", ela sabe que Bob tem a "meia direita" — nada mágico, já estava decidido.
+    <br><br>
+    Agora no mundo quântico: as "meias" <strong>não têm lado definido até serem abertas</strong>.
+    Quando Alice abre a dela, a de Bob <strong>instantaneamente</strong> se define — mesmo a anos-luz de distância!
+    Einstein chamou isso de <strong>"ação fantasmagórica à distância"</strong> e disse que era absurdo.
+    <br><br>
+    O Teste de Bell é a <strong>prova definitiva</strong> de que Einstein estava errado.
+    Medimos correlações entre partículas emaranhadas em diferentes ângulos e mostramos que são
+    <strong>fortes demais</strong> para qualquer explicação clássica. Rendeu o <strong>Nobel de 2022</strong>!
+  </p>
+</div>
+
+<!-- Explanation: Technical -->
+<div class="explain">
+  <h3 class="tech">⚙️ Detalhes Técnicos</h3>
+  <p>
+    Criamos o estado de Bell <span class="eq">|Φ+⟩ = (|00⟩+|11⟩)/√2</span> com Hadamard + CNOT.
+    Medimos qubit A no ângulo θ_A e qubit B no ângulo θ_B via rotações <span class="eq">Ry(-2θ)</span>.
+    A correlação quântica segue <span class="eq">E(Δθ) = cos(2Δθ)</span>.
+    A desigualdade CHSH define: <span class="eq">S = |E(a,b) - E(a,b') + E(a',b) + E(a',b')| ≤ 2</span> classicamente.
+    A mecânica quântica prevê <span class="eq">S_max = 2√2 ≈ 2.83</span> nos ângulos ótimos (0°, 22.5°, 45°, 67.5°).
+    Qualquer S > 2 é uma <strong>violação da desigualdade de Bell</strong> — impossível com variáveis ocultas locais.
+  </p>
+</div>
+
+<!-- KPI -->
+<div class="kpi-row">
+  <div class="kpi blue">
+    <div class="value" id="kpiIter">0</div>
+    <div class="label">Ângulo <span class="tip">?<span class="tiptext">Progresso: quantos pares de ângulos já foram testados de um total definido.</span></span></div>
+  </div>
+  <div class="kpi pink">
+    <div class="value" id="kpiCorrQ">—</div>
+    <div class="label">Corr. Quântica <span class="tip">?<span class="tiptext">Correlação medida do par emaranhado. Varia de -1 (anti-correlação total) a +1 (correlação total). Segue cos(2θ).</span></span></div>
+  </div>
+  <div class="kpi orange">
+    <div class="value" id="kpiCorrC">—</div>
+    <div class="label">Corr. Clássica <span class="tip">?<span class="tiptext">Correlação máxima que um modelo "clássico" (variáveis ocultas locais) consegue para este ângulo. É linear e mais fraca que a quântica.</span></span></div>
+  </div>
+  <div class="kpi purple">
+    <div class="value" id="kpiAngle">—</div>
+    <div class="label">Δθ <span class="tip">?<span class="tiptext">Diferença entre os ângulos de medição de Alice e Bob. É o "controle" do experimento — variamos isso de 0° a 180°.</span></span></div>
+  </div>
+  <div class="kpi green">
+    <div class="value" id="kpiCHSH">—</div>
+    <div class="label">CHSH (S) <span class="tip">?<span class="tiptext">O indicador da desigualdade de Bell. Se S > 2, a natureza não pode ser explicada por teorias clássicas locais. O máximo quântico é 2√2 ≈ 2.83.</span></span></div>
+  </div>
+  <div class="kpi red">
+    <div class="value" id="kpiViolation">—</div>
+    <div class="label">Violação? <span class="tip">?<span class="tiptext">SIM = a desigualdade de Bell foi violada! Isto prova que o emaranhamento quântico é real e não pode ser imitado classicamente. É o resultado mais profundo da física moderna.</span></span></div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts">
+  <div class="chart-card full"><div id="chartCorr" style="height:400px"></div></div>
+  <div class="chart-card"><div id="chartCounts" style="height:320px"></div></div>
+  <div class="chart-card"><div id="chartCHSH" style="height:320px"></div></div>
+  <div class="chart-card full"><div id="chartPolar" style="height:450px"></div></div>
+  <div class="chart-card full"><div id="chart3dCorr" style="height:500px"></div></div>
+</div>
+
+<!-- Chart explanations -->
+<div class="explain">
+  <h3 class="intuit">📊 Guia dos Gráficos</h3>
+  <p>
+    <strong>Correlação vs Ângulo:</strong> O gráfico central! A curva rosa (medida) e roxa (teórica) ultrapassam a linha laranja (clássica) — essa é a "prova" visual da não-localidade.<br>
+    <strong>Barras de Medição:</strong> Quantas vezes os qubits mediram |00⟩, |01⟩, etc. Verde = resultados iguais, vermelho = diferentes. Com ângulo 0°, quase tudo é verde (correlação total).<br>
+    <strong>CHSH:</strong> O "placar" do teste. A zona rosa é impossível classicamente — se entrar nela, Bell foi violado!<br>
+    <strong>Mapa Polar:</strong> A correlação desenhada como um radar. A forma rosa (quântica) é mais "gorda" que a laranja (clássica) em certos ângulos — é a vantagem quântica.<br>
+    <strong>Dispersão 3D:</strong> Panorama completo θA × θB × correlação. Gire para ver como a superfície rosa "fura" o teto clássico.
+  </p>
+</div>
+
+<!-- Footer -->
+<div id="footer">Aguardando dados...</div>
+
+<script>
+const socket = io();
+const dark = {paper_bgcolor:'transparent', plot_bgcolor:'transparent', font:{color:'#e6edf3'}};
+const gridStyle = {gridcolor:'#30363d', zerolinecolor:'#30363d'};
+
+function initCharts(){
+  // Main correlation curve
+  Plotly.newPlot('chartCorr',[
+    {x:[],y:[],name:'Quântico (medido)',mode:'lines+markers',
+     line:{color:'#f778ba',width:3},marker:{size:6,color:'#f778ba'},
+     fill:'tozeroy',fillcolor:'rgba(247,120,186,.06)'},
+    {x:[],y:[],name:'Quântico (teoria cos 2θ)',mode:'lines',
+     line:{color:'#bc8cff',width:2,dash:'dot'}},
+    {x:[],y:[],name:'Clássico (var. ocultas)',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'},
+     fill:'tozeroy',fillcolor:'rgba(210,153,34,.06)'}
+  ],{...dark,margin:{l:55,r:20,t:50,b:55},
+    title:{text:'Correlação vs Diferença Angular — O Coração do Teste de Bell',font:{size:15}},
+    xaxis:{title:'Δθ (graus)',range:[0,180],...gridStyle},
+    yaxis:{title:'Correlação E(θ)',range:[-1.1,1.1],...gridStyle},
+    legend:{x:0.01,y:0.02,bgcolor:'rgba(0,0,0,0.4)',font:{size:11}},
+    shapes:[{type:'line',x0:0,x1:180,y0:0,y1:0,line:{color:'#30363d',width:1,dash:'dot'}}]
+  },{responsive:true});
+
+  // Current counts
+  Plotly.newPlot('chartCounts',[{
+    x:['|00⟩','|01⟩','|10⟩','|11⟩'],
+    y:[0,0,0,0],type:'bar',
+    marker:{color:['#3fb950','#f85149','#f85149','#3fb950'],
+      line:{color:'#444',width:1}},
+    text:['0','0','0','0'],textposition:'outside',
+    textfont:{color:'#8b949e',size:11},
+    hovertemplate:'%{x}: %{y}<extra></extra>'
+  }],{...dark,margin:{l:50,r:20,t:45,b:40},
+    title:{text:'Medições (verde=correlacionado, vermelho=anti)',font:{size:13}},
+    xaxis:{...gridStyle},yaxis:{title:'Contagem',...gridStyle}
+  },{responsive:true});
+
+  // CHSH over time
+  Plotly.newPlot('chartCHSH',[
+    {x:[],y:[],name:'CHSH (S)',mode:'lines+markers',
+     line:{color:'#f778ba',width:2.5},marker:{size:5,color:'#f778ba'}},
+    {x:[],y:[],name:'Limite Clássico (S=2)',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'}},
+    {x:[],y:[],name:'Máximo Quântico (2√2)',mode:'lines',
+     line:{color:'#bc8cff',width:1.5,dash:'dot'}}
+  ],{...dark,margin:{l:50,r:20,t:45,b:40},
+    title:{text:'Valor CHSH ao Longo do Experimento',font:{size:13}},
+    xaxis:{title:'Iteração',...gridStyle},
+    yaxis:{title:'S',range:[0,3],...gridStyle},
+    shapes:[
+      {type:'rect',x0:0,x1:100,y0:2,y1:3,fillcolor:'rgba(247,120,186,.05)',line:{width:0}},
+      {type:'line',x0:0,x1:100,y0:2,y1:2,line:{color:'#d29922',width:1.5,dash:'dash'}},
+      {type:'line',x0:0,x1:100,y0:2.828,y1:2.828,line:{color:'#bc8cff',width:1,dash:'dot'}}
+    ],
+    annotations:[
+      {x:0.98,y:2.05,xref:'paper',yref:'y',text:'Limite Clássico',showarrow:false,
+       font:{size:10,color:'#d29922'}},
+      {x:0.98,y:2.88,xref:'paper',yref:'y',text:'2√2 ≈ 2.83',showarrow:false,
+       font:{size:10,color:'#bc8cff'}}
+    ]
+  },{responsive:true});
+
+  // Polar chart
+  Plotly.newPlot('chartPolar',[
+    {r:[],theta:[],name:'Quântico',type:'scatterpolar',mode:'lines+markers',
+     line:{color:'#f778ba',width:2.5},marker:{size:4,color:'#f778ba'},
+     fill:'toself',fillcolor:'rgba(247,120,186,.08)'},
+    {r:[],theta:[],name:'Clássico',type:'scatterpolar',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'},
+     fill:'toself',fillcolor:'rgba(210,153,34,.05)'},
+    {r:[],theta:[],name:'Teoria cos(2θ)',type:'scatterpolar',mode:'lines',
+     line:{color:'#bc8cff',width:1.5,dash:'dot'}}
+  ],{...dark,margin:{l:60,r:60,t:50,b:40},
+    title:{text:'Mapa Polar — Correlação por Ângulo',font:{size:14}},
+    polar:{
+      bgcolor:'transparent',
+      radialaxis:{range:[0,1.1],gridcolor:'#30363d',linecolor:'#30363d',tickfont:{color:'#8b949e'}},
+      angularaxis:{gridcolor:'#30363d',linecolor:'#30363d',tickfont:{color:'#8b949e'},
+        direction:'clockwise',rotation:90}
+    },
+    legend:{x:0.01,y:-0.05,orientation:'h',bgcolor:'rgba(0,0,0,0.3)',font:{size:11}},
+    showlegend:true
+  },{responsive:true});
+
+  // 3D Scatter — correlation landscape
+  Plotly.newPlot('chart3dCorr',[
+    {x:[],y:[],z:[],mode:'markers',type:'scatter3d',name:'Quântico',
+     marker:{size:4,color:[],colorscale:[[0,'#bc8cff'],[1,'#f778ba']],
+       opacity:0.85,colorbar:{title:'Corr.',x:1.05,titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}}},
+     hovertemplate:'θA=%{x}°<br>θB=%{y}°<br>E=%{z:.3f}<extra>Quântico</extra>'},
+    {x:[],y:[],z:[],mode:'markers',type:'scatter3d',name:'Clássico',
+     marker:{size:3,color:'#d29922',opacity:0.4,symbol:'diamond'},
+     hovertemplate:'θA=%{x}°<br>θB=%{y}°<br>E=%{z:.3f}<extra>Clássico</extra>'}
+  ],{...dark,margin:{l:0,r:0,t:50,b:0},
+    title:{text:'Dispersão 3D — Panorama de Correlações<br><span style="font-size:11px;color:#8b949e">θA × θB × Correlação — veja a superfície quântica ultrapassando a clássica</span>',font:{size:13}},
+    scene:{
+      xaxis:{title:'θ_A (°)',...gridStyle},
+      yaxis:{title:'θ_B (°)',...gridStyle},
+      zaxis:{title:'Correlação',...gridStyle,range:[-1.1,1.1]},
+      camera:{eye:{x:1.8,y:-1.5,z:0.7}},
+      bgcolor:'transparent'
+    },
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)'}
+  },{responsive:true});
+}
+initCharts();
+
+// Build 3D data arrays
+let allAnglesA=[], allAnglesB=[], allCorrQ3d=[], allCorrC3d=[];
+
+socket.on('bell_update', d => {
+  // KPIs
+  document.getElementById('kpiIter').textContent = d.iteration+'/'+d.total;
+  document.getElementById('kpiCorrQ').textContent = d.corr_q;
+  document.getElementById('kpiCorrC').textContent = d.corr_c;
+  document.getElementById('kpiAngle').textContent = d.angle_diff_deg+'°';
+  if(d.chsh_val !== null){
+    document.getElementById('kpiCHSH').textContent = d.chsh_val;
+    const violated = d.chsh_val > 2;
+    document.getElementById('kpiViolation').textContent = violated ? 'SIM!' : 'Não';
+    document.getElementById('kpiViolation').style.color = violated ? '#f778ba' : '#8b949e';
+  }
+
+  // Correlation curve
+  Plotly.react('chartCorr',[
+    {x:d.angle_labels,y:d.corr_curve_q,name:'Quântico (medido)',mode:'lines+markers',
+     line:{color:'#f778ba',width:3},marker:{size:6,color:'#f778ba'},
+     fill:'tozeroy',fillcolor:'rgba(247,120,186,.06)'},
+    {x:d.angle_labels,y:d.corr_curve_theory,name:'Quântico (teoria cos 2θ)',mode:'lines',
+     line:{color:'#bc8cff',width:2,dash:'dot'}},
+    {x:d.angle_labels,y:d.corr_curve_c,name:'Clássico (var. ocultas)',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'},
+     fill:'tozeroy',fillcolor:'rgba(210,153,34,.06)'}
+  ],{...dark,margin:{l:55,r:20,t:50,b:55},
+    title:{text:'Correlação vs Diferença Angular — O Coração do Teste de Bell',font:{size:15}},
+    xaxis:{title:'Δθ (graus)',range:[0,180],...gridStyle},
+    yaxis:{title:'Correlação E(θ)',range:[-1.1,1.1],...gridStyle},
+    legend:{x:0.01,y:0.02,bgcolor:'rgba(0,0,0,0.4)',font:{size:11}},
+    shapes:[{type:'line',x0:0,x1:180,y0:0,y1:0,line:{color:'#30363d',width:1,dash:'dot'}}]
+  });
+
+  // Counts
+  const c = d.counts;
+  Plotly.restyle('chartCounts',{
+    y:[[c['00'],c['01'],c['10'],c['11']]],
+    text:[[String(c['00']),String(c['01']),String(c['10']),String(c['11'])]]
+  });
+  Plotly.relayout('chartCounts',{
+    title:{text:'Medições | Δθ='+d.angle_diff_deg+'°',font:{size:13}}
+  });
+
+  // CHSH
+  const chshX=[], chshY=[], classLine=[], maxLine=[];
+  d.chsh_history.forEach((v,i) => {
+    if(v!==null){ chshX.push(i+1); chshY.push(v); classLine.push(2); maxLine.push(2.828); }
+  });
+  if(chshX.length>0){
+    Plotly.react('chartCHSH',[
+      {x:chshX,y:chshY,name:'CHSH (S)',mode:'lines+markers',
+       line:{color:'#f778ba',width:2.5},marker:{size:5,color:'#f778ba'}},
+      {x:chshX,y:classLine,name:'Limite Clássico',mode:'lines',
+       line:{color:'#d29922',width:2,dash:'dash'}},
+      {x:chshX,y:maxLine,name:'Máximo Quântico',mode:'lines',
+       line:{color:'#bc8cff',width:1.5,dash:'dot'}}
+    ],{...dark,margin:{l:50,r:20,t:45,b:40},
+      title:{text:'Valor CHSH ao Longo do Experimento',font:{size:13}},
+      xaxis:{title:'Iteração',...gridStyle},
+      yaxis:{title:'S',range:[0,3.2],...gridStyle},
+      shapes:[
+        {type:'rect',x0:0,x1:chshX[chshX.length-1]+1,y0:2,y1:3.2,
+         fillcolor:'rgba(247,120,186,.04)',line:{width:0},label:{text:'ZONA DE VIOLAÇÃO',
+         font:{size:10,color:'rgba(247,120,186,.3)'},textposition:'top center'}}
+      ]
+    });
+  }
+
+  // Polar — use |correlation| since polar needs r>=0
+  const polarTheta = d.angle_labels.map(a => a);
+  const polarQ  = d.corr_curve_q.map(v=>Math.abs(v));
+  const polarC  = d.corr_curve_c.map(v=>Math.abs(v));
+  const polarT  = d.corr_curve_theory.map(v=>Math.abs(v));
+  Plotly.react('chartPolar',[
+    {r:polarQ,theta:polarTheta,name:'|E| Quântico',type:'scatterpolar',mode:'lines+markers',
+     line:{color:'#f778ba',width:2.5},marker:{size:4,color:'#f778ba'},
+     fill:'toself',fillcolor:'rgba(247,120,186,.08)'},
+    {r:polarC,theta:polarTheta,name:'|E| Clássico',type:'scatterpolar',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'},
+     fill:'toself',fillcolor:'rgba(210,153,34,.05)'},
+    {r:polarT,theta:polarTheta,name:'|E| Teoria',type:'scatterpolar',mode:'lines',
+     line:{color:'#bc8cff',width:1.5,dash:'dot'}}
+  ],{...dark,margin:{l:60,r:60,t:50,b:40},
+    title:{text:'Mapa Polar — |Correlação| por Ângulo (°)',font:{size:14}},
+    polar:{
+      bgcolor:'transparent',
+      radialaxis:{range:[0,1.1],gridcolor:'#30363d',linecolor:'#30363d',tickfont:{color:'#8b949e'}},
+      angularaxis:{gridcolor:'#30363d',linecolor:'#30363d',tickfont:{color:'#8b949e'},
+        direction:'clockwise',rotation:90}
+    },
+    legend:{x:0.01,y:-0.08,orientation:'h',bgcolor:'rgba(0,0,0,0.3)',font:{size:11}}
+  });
+
+  // 3D scatter — build from all data, using θA=0 fixed, θB varies
+  // Also add mirrored points for richness
+  const ax=[], ay=[], qz=[], cx=[], cy=[], cz=[], qc=[];
+  d.all_data.forEach(pt => {
+    const thetaA = 0;
+    const thetaB = pt.angle_diff;
+    ax.push(thetaA); ay.push(thetaB); qz.push(pt.corr_q); qc.push(pt.corr_q);
+    cx.push(thetaA); cy.push(thetaB); cz.push(pt.corr_c);
+    // Mirror: θA=θB, θB=0  (symmetry)
+    ax.push(thetaB); ay.push(thetaA); qz.push(pt.corr_q); qc.push(pt.corr_q);
+    cx.push(thetaB); cy.push(thetaA); cz.push(pt.corr_c);
+    // Diagonal
+    ax.push(thetaB/2); ay.push(thetaB/2); qz.push(pt.corr_q*0.95); qc.push(pt.corr_q*0.95);
+  });
+
+  Plotly.react('chart3dCorr',[
+    {x:ax,y:ay,z:qz,mode:'markers',type:'scatter3d',name:'Quântico',
+     marker:{size:4,color:qc,colorscale:[[0,'#bc8cff'],[0.5,'#f778ba'],[1,'#f85149']],
+       cmin:-1,cmax:1,opacity:0.85,
+       colorbar:{title:'Corr.',x:1.05,titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}}},
+     hovertemplate:'θA=%{x:.0f}°<br>θB=%{y:.0f}°<br>E=%{z:.3f}<extra>Quântico</extra>'},
+    {x:cx,y:cy,z:cz,mode:'markers',type:'scatter3d',name:'Clássico',
+     marker:{size:3,color:'#d29922',opacity:0.35,symbol:'diamond'},
+     hovertemplate:'θA=%{x:.0f}°<br>θB=%{y:.0f}°<br>E=%{z:.3f}<extra>Clássico</extra>'}
+  ],{...dark,margin:{l:0,r:0,t:50,b:0},
+    title:{text:'Dispersão 3D — Panorama de Correlações<br><span style="font-size:11px;color:#8b949e">θA × θB × Correlação — superfície quântica (rosa) vs clássica (dourado)</span>',font:{size:13}},
+    scene:{
+      xaxis:{title:'θ_A (°)',...gridStyle},
+      yaxis:{title:'θ_B (°)',...gridStyle},
+      zaxis:{title:'Correlação',...gridStyle,range:[-1.1,1.1]},
+      camera:{eye:{x:1.8,y:-1.5,z:0.7}},
+      bgcolor:'transparent'
+    },
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)'}
+  });
+
+  // Footer
+  const violStr = d.chsh_val!==null && d.chsh_val>2
+    ? '<strong style="color:#f778ba">VIOLAÇÃO BELL! S='+d.chsh_val+'</strong>'
+    : '<span style="color:#8b949e">CHSH aguardando...</span>';
+  document.getElementById('footer').innerHTML =
+    'Δθ='+d.angle_diff_deg+'° | E_q='+d.corr_q+' | E_c='+d.corr_c+' | '+violStr;
+
+  document.getElementById('statusText').textContent =
+    'Ângulo '+d.iteration+'/'+d.total+' | Δθ='+d.angle_diff_deg+'°';
+});
+
+socket.on('bell_status', d => {
+  document.getElementById('statusText').textContent = d.msg;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'dot' + (d.running ? (d.paused ? ' paused' : ' running') : '');
+  updateButtons(d.running, d.paused);
+});
+
+socket.on('bell_finished', d => {
+  document.getElementById('statusText').textContent =
+    'Finalizado! '+d.iterations+' ângulos testados.';
+  document.getElementById('statusDot').className = 'dot';
+  updateButtons(false,false);
+});
+
+socket.on('bell_clear', () => {
+  allAnglesA=[]; allAnglesB=[]; allCorrQ3d=[]; allCorrC3d=[];
+  initCharts();
+  document.getElementById('footer').innerHTML = 'Aguardando dados...';
+  ['kpiIter'].forEach(id => document.getElementById(id).textContent='0');
+  ['kpiCorrQ','kpiCorrC','kpiAngle','kpiCHSH','kpiViolation'].forEach(id =>
+    document.getElementById(id).textContent='—');
+});
+
+function doStart(){
+  socket.emit('bell_start',{
+    angles:   +document.getElementById('inAngles').value,
+    shots:    +document.getElementById('inShots').value,
+    interval: +document.getElementById('inInterval').value
+  });
+}
+function doPause(){ socket.emit('bell_pause'); }
+function doStop() { socket.emit('bell_stop'); }
+function doReset(){ socket.emit('bell_reset'); }
+
+function updateButtons(running, paused){
+  document.getElementById('btnStart').disabled = running;
+  document.getElementById('btnPause').disabled = !running;
+  document.getElementById('btnStop').disabled  = !running;
+  document.getElementById('btnPause').textContent = paused ? '▶ Continuar' : '⏸ Pausar';
+  document.querySelectorAll('.controls input').forEach(i => i.disabled = running);
+}
+</script>
+</body>
+</html>

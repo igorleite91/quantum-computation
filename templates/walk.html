@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Quantum Walk — Caminhada Quântica</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --card:      #1c2333;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --green:     #3fb950;
+    --red:       #f85149;
+    --orange:    #d29922;
+    --purple:    #bc8cff;
+    --cyan:      #39d2c0;
+    --radius:    12px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Nav ── */
+  nav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    gap: 0;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    padding: 12px 20px;
+    font-size: .85rem;
+    font-weight: 600;
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #161b22 0%, #1a2435 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(12px);
+  }
+  header h1 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    background: linear-gradient(90deg, var(--cyan), var(--purple));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+  }
+
+  .controls {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .controls label {
+    font-size: .8rem; color: var(--muted);
+    display: flex; align-items: center; gap: 4px;
+  }
+  .controls input[type="number"] {
+    width: 72px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 5px 8px; font-size: .85rem;
+    text-align: center; transition: border-color .2s;
+  }
+  .controls input:focus { outline: none; border-color: var(--accent); }
+
+  .btn {
+    border: none; border-radius: 8px; padding: 7px 16px;
+    font-size: .85rem; font-weight: 600; cursor: pointer;
+    transition: all .2s; display: flex; align-items: center; gap: 5px;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn-start  { background: var(--green); color: #000; }
+  .btn-start:hover { background: #46d15a; }
+  .btn-pause  { background: var(--orange); color: #000; }
+  .btn-pause:hover { background: #e0a82e; }
+  .btn-stop   { background: var(--red); color: #fff; }
+  .btn-stop:hover  { background: #ff6b61; }
+  .btn-reset  { background: var(--border); color: var(--text); }
+  .btn-reset:hover { background: #444c56; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Status ── */
+  #statusBar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 8px 24px; font-size: .82rem; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #statusBar .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); transition: background .3s;
+  }
+  #statusBar .dot.running { background: var(--green); animation: pulse 1.5s infinite; }
+  #statusBar .dot.paused  { background: var(--orange); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── KPI ── */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px; padding: 16px 24px 8px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px; text-align: center;
+    transition: border-color .3s, box-shadow .3s;
+  }
+  .kpi:hover { border-color: var(--accent); box-shadow: 0 0 20px rgba(88,166,255,.08); }
+  .kpi .value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  .kpi .label {
+    font-size: .75rem; color: var(--muted); margin-top: 4px;
+    text-transform: uppercase; letter-spacing: .5px;
+  }
+  .kpi.cyan   .value { color: var(--cyan); }
+  .kpi.purple .value { color: var(--purple); }
+  .kpi.blue   .value { color: var(--accent); }
+  .kpi.orange .value { color: var(--orange); }
+  .kpi.green  .value { color: var(--green); }
+  .kpi.red    .value { color: var(--red); }
+
+  /* ── Charts ── */
+  .charts {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px; padding: 12px 24px 24px;
+  }
+  .chart-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    transition: border-color .3s;
+  }
+  .chart-card:hover { border-color: var(--accent); }
+  .chart-card.full { grid-column: 1 / -1; }
+
+  /* ── Explanation ── */
+  .explain {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin: 0 24px 12px;
+    padding: 18px 22px; line-height: 1.6;
+  }
+  .explain h3 {
+    color: var(--cyan); margin-bottom: 8px; font-size: 1rem;
+  }
+  .explain p { color: var(--muted); font-size: .88rem; }
+  .explain strong { color: var(--text); }
+
+  #footer {
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 10px 24px; text-align: center;
+    font-size: .82rem; color: var(--muted); min-height: 42px;
+  }
+  #footer strong { color: var(--text); }
+
+  @media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+
+  /* ── Tooltip ? ── */
+  .tip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--border); color: var(--muted);
+    font-size: .65rem; font-weight: 700; cursor: help;
+    margin-left: 4px; position: relative; vertical-align: middle;
+    transition: background .2s, color .2s;
+  }
+  .tip:hover { background: var(--cyan); color: #fff; }
+  .tip .tiptext {
+    visibility: hidden; opacity: 0;
+    position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+    background: #1c2333; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px;
+    font-size: .78rem; font-weight: 400; color: var(--text);
+    width: 260px; line-height: 1.5; text-align: left;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    z-index: 200; transition: opacity .2s;
+    text-transform: none; letter-spacing: normal;
+  }
+  .tip:hover .tiptext { visibility: visible; opacity: 1; }
+  .explain h3.tech { color: var(--accent); }
+  .explain h3.intuit { color: var(--green); }
+  .explain .eq {
+    display: inline-block; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 10px; margin: 2px 4px; font-family: 'Consolas', monospace;
+    color: var(--cyan); font-size: .85rem;
+  }
+  .explain + .explain { margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a href="/">⚛ Grover</a>
+  <a href="/walk" class="active">🚶 Quantum Walk</a>
+  <a href="/bell">🔔 Bell Test</a>
+  <a href="/teleport">🌀 Teletransporte</a>
+</nav>
+
+<!-- Header -->
+<header>
+  <h1>🚶 Caminhada Quântica 1D</h1>
+  <div class="controls">
+    <label>Passos <input type="number" id="inSteps" value="20" min="1" max="30"></label>
+    <label>Shots <input type="number" id="inShots" value="4096" min="256" step="512"></label>
+    <label>Intervalo (s) <input type="number" id="inInterval" value="0.5" min="0.1" step="0.1"></label>
+    <button class="btn btn-start" id="btnStart" onclick="doStart()">▶ Iniciar</button>
+    <button class="btn btn-pause" id="btnPause" onclick="doPause()" disabled>⏸ Pausar</button>
+    <button class="btn btn-stop"  id="btnStop"  onclick="doStop()"  disabled>⏹ Parar</button>
+    <button class="btn btn-reset" id="btnReset" onclick="doReset()">↻ Reset</button>
+  </div>
+</header>
+
+<!-- Status -->
+<div id="statusBar">
+  <span class="dot" id="statusDot"></span>
+  <span id="statusText">Pronto. Configure os passos e clique em Iniciar.</span>
+</div>
+
+<!-- Explanation: Intuitive -->
+<div class="explain">
+  <h3 class="intuit">🧠 Explicação Simples</h3>
+  <p>
+    Imagine um <strong>bêbado saindo de um bar</strong>. A cada passo, ele joga uma moeda: cara vai pra direita, coroa vai pra esquerda.
+    Depois de muitos passos, ele provavelmente está <strong>perto de onde começou</strong> — é a clássica curva de sino (gaussiana).
+    <br><br>
+    Agora imagine um <strong>"bêbado quântico"</strong>: em vez de ir pra esquerda OU direita, ele vai pra
+    <strong>ambos os lados ao mesmo tempo</strong>! As duas versões dele interferem entre si como ondas no mar.
+    Resultado: ele se <strong>espalha muito mais rápido</strong> e cria padrões estranhos com picos nas bordas.
+    É como se ele "surfasse" nas ondas de probabilidade em vez de tropeçar aleatoriamente.
+  </p>
+</div>
+
+<!-- Explanation: Technical -->
+<div class="explain">
+  <h3 class="tech">⚙️ Detalhes Técnicos</h3>
+  <p>
+    Caminhada quântica discreta em 1D: usa um <strong>qubit-moeda</strong> (Hadamard coin) e um registrador de posição com 6 qubits (64 posições).
+    A cada passo: (1) aplica <span class="eq">H</span> na moeda, (2) shift condicional: <span class="eq">|0⟩→ esquerda, |1⟩→ direita</span>.
+    O espalhamento quântico é <span class="eq">σ_q ∝ t</span> (linear!) vs clássico <span class="eq">σ_c ∝ √t</span>.
+    Isso dá um <strong>speedup quadrático</strong> — a base para algoritmos de busca quântica e otimização.
+  </p>
+</div>
+
+<!-- KPI -->
+<div class="kpi-row">
+  <div class="kpi cyan">
+    <div class="value" id="kpiStep">0</div>
+    <div class="label">Passo <span class="tip">?<span class="tiptext">Cada "passo" é uma rodada da caminhada. A moeda quântica é lançada e o caminhante se move. Quanto mais passos, mais clara fica a diferença quântico vs clássico.</span></span></div>
+  </div>
+  <div class="kpi purple">
+    <div class="value" id="kpiQStd">—</div>
+    <div class="label">σ Quântico <span class="tip">?<span class="tiptext">Desvio padrão da posição quântica. Mede o quanto o caminhante quântico se espalhou. Cresce linearmente com o número de passos — muito mais que o clássico!</span></span></div>
+  </div>
+  <div class="kpi orange">
+    <div class="value" id="kpiCStd">—</div>
+    <div class="label">σ Clássico <span class="tip">?<span class="tiptext">Desvio padrão da posição clássica. Cresce com a raiz quadrada dos passos (√t). Compare com o quântico — a diferença é o speedup!</span></span></div>
+  </div>
+  <div class="kpi green">
+    <div class="value" id="kpiSpeedup">—</div>
+    <div class="label">Speedup <span class="tip">?<span class="tiptext">Razão σq/σc. Mostra quantas vezes o quântico se espalha mais rápido. Espere valores crescentes — é a vantagem quântica em ação!</span></span></div>
+  </div>
+  <div class="kpi blue">
+    <div class="value" id="kpiMax">0</div>
+    <div class="label">Passos Totais <span class="tip">?<span class="tiptext">Total de passos que serão simulados. Configurável no campo "Passos" acima.</span></span></div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts">
+  <div class="chart-card full"><div id="chartMain" style="height:380px"></div></div>
+  <div class="chart-card"><div id="chartQuantumHeat" style="height:340px"></div></div>
+  <div class="chart-card"><div id="chartClassicalHeat" style="height:340px"></div></div>
+  <div class="chart-card full"><div id="chartStd" style="height:300px"></div></div>
+  <div class="chart-card"><div id="chart3dQuantum" style="height:480px"></div></div>
+  <div class="chart-card"><div id="chart3dClassical" style="height:480px"></div></div>
+  <div class="chart-card full"><div id="chart3dDiff" style="height:500px"></div></div>
+</div>
+
+<!-- Chart explanations -->
+<div class="explain">
+  <h3 class="intuit">📊 Guia dos Gráficos</h3>
+  <p>
+    <strong>Distribuição Principal:</strong> A curva cyan (quântico) vs laranja (clássico). Note como a quântica tem picos nas bordas em vez de no centro — é a interferência!<br>
+    <strong>Heatmaps:</strong> Mapas de calor mostrando a evolução passo a passo. O quântico forma "braços" que se abrem, o clássico forma um "cone" suave.<br>
+    <strong>Superfícies 3D:</strong> As mesmas evoluções em 3D — a montanha quântica tem dois picos, a clássica é um sino perfeito.<br>
+    <strong>Dispersão de Diferença:</strong> Onde o quântico difere do clássico. Cyan = quântico vence, vermelho = clássico vence.<br>
+    <strong>Desvio Padrão:</strong> A curva mais importante! Mostra que o espalhamento quântico cresce linearmente enquanto o clássico cresce com √t.
+  </p>
+</div>
+
+<!-- Footer -->
+<div id="footer">Aguardando simulação...</div>
+
+<script>
+const socket = io();
+const dark = {paper_bgcolor:'transparent', plot_bgcolor:'transparent', font:{color:'#e6edf3'}};
+const gridStyle = {gridcolor:'#30363d', zerolinecolor:'#30363d'};
+
+let stepArr=[], qStdArr=[], cStdArr=[];
+
+function initCharts(){
+  // Main: overlaid distributions
+  Plotly.newPlot('chartMain',[
+    {x:[],y:[],name:'Quântico',type:'scatter',mode:'lines',
+     line:{color:'#39d2c0',width:2.5,shape:'spline'},fill:'tozeroy',fillcolor:'rgba(57,210,192,.1)'},
+    {x:[],y:[],name:'Clássico',type:'scatter',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash',shape:'spline'},fill:'tozeroy',fillcolor:'rgba(210,153,34,.06)'}
+  ],{...dark,margin:{l:50,r:20,t:50,b:50},
+    title:{text:'Distribuição de Probabilidade — Passo 0',font:{size:15}},
+    xaxis:{title:'Posição',...gridStyle},
+    yaxis:{title:'Probabilidade',...gridStyle},
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)',font:{size:12}}
+  },{responsive:true});
+
+  // Quantum heatmap
+  Plotly.newPlot('chartQuantumHeat',[{
+    z:[],type:'heatmap',
+    colorscale:[[0,'#0d1117'],[0.3,'#0f3460'],[0.6,'#39d2c0'],[1,'#fff']],
+    colorbar:{title:'Prob.',titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}},
+    hovertemplate:'Pos %{x}<br>Passo %{y}<br>Prob: %{z:.4f}<extra></extra>'
+  }],{...dark,margin:{l:50,r:10,t:40,b:50},
+    title:{text:'Evolução Quântica',font:{size:13}},
+    xaxis:{title:'Posição',...gridStyle},yaxis:{title:'Passo',...gridStyle}
+  },{responsive:true});
+
+  // Classical heatmap
+  Plotly.newPlot('chartClassicalHeat',[{
+    z:[],type:'heatmap',
+    colorscale:[[0,'#0d1117'],[0.3,'#4a2800'],[0.6,'#d29922'],[1,'#fff']],
+    colorbar:{title:'Prob.',titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}},
+    hovertemplate:'Pos %{x}<br>Passo %{y}<br>Prob: %{z:.4f}<extra></extra>'
+  }],{...dark,margin:{l:50,r:10,t:40,b:50},
+    title:{text:'Evolução Clássica',font:{size:13}},
+    xaxis:{title:'Posição',...gridStyle},yaxis:{title:'Passo',...gridStyle}
+  },{responsive:true});
+
+  // 3D Surface — Quantum
+  Plotly.newPlot('chart3dQuantum',[{
+    z:[],type:'surface',
+    colorscale:[[0,'#0d1117'],[0.2,'#0f3460'],[0.5,'#39d2c0'],[0.8,'#7dffc8'],[1,'#ffffff']],
+    opacity:0.92,
+    contours:{z:{show:true,usecolormap:true,highlightcolor:'#39d2c0',project:{z:true}}},
+    hovertemplate:'Pos %{x}<br>Passo %{y}<br>Prob: %{z:.4f}<extra></extra>'
+  }],{...dark,margin:{l:0,r:0,t:40,b:0},
+    title:{text:'Superfície 3D — Quântico',font:{size:13}},
+    scene:{
+      xaxis:{title:'Posição',...gridStyle},
+      yaxis:{title:'Passo',...gridStyle},
+      zaxis:{title:'Prob.',...gridStyle},
+      camera:{eye:{x:1.5,y:-1.8,z:0.8}},
+      bgcolor:'transparent'
+    }
+  },{responsive:true});
+
+  // 3D Surface — Classical
+  Plotly.newPlot('chart3dClassical',[{
+    z:[],type:'surface',
+    colorscale:[[0,'#0d1117'],[0.2,'#4a2800'],[0.5,'#d29922'],[0.8,'#ffe082'],[1,'#ffffff']],
+    opacity:0.92,
+    contours:{z:{show:true,usecolormap:true,highlightcolor:'#d29922',project:{z:true}}},
+    hovertemplate:'Pos %{x}<br>Passo %{y}<br>Prob: %{z:.4f}<extra></extra>'
+  }],{...dark,margin:{l:0,r:0,t:40,b:0},
+    title:{text:'Superfície 3D — Clássico',font:{size:13}},
+    scene:{
+      xaxis:{title:'Posição',...gridStyle},
+      yaxis:{title:'Passo',...gridStyle},
+      zaxis:{title:'Prob.',...gridStyle},
+      camera:{eye:{x:1.5,y:-1.8,z:0.8}},
+      bgcolor:'transparent'
+    }
+  },{responsive:true});
+
+  // 3D Scatter — Difference (Quantum - Classical)
+  Plotly.newPlot('chart3dDiff',[{
+    x:[],y:[],z:[],mode:'markers',type:'scatter3d',
+    marker:{size:3,color:[],colorscale:[[0,'#f85149'],[0.5,'#161b22'],[1,'#39d2c0']],
+      cmin:-0.05,cmax:0.05,
+      colorbar:{title:'Δ Prob',titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}},
+      opacity:0.8},
+    hovertemplate:'Pos %{x}<br>Passo %{y}<br>Δ: %{z:.4f}<extra></extra>'
+  }],{...dark,margin:{l:0,r:0,t:50,b:0},
+    title:{text:'Dispersão 3D — Diferença (Quântico − Clássico)<br><span style="font-size:11px;color:#8b949e">Cyan = quântico domina | Vermelho = clássico domina</span>',font:{size:13}},
+    scene:{
+      xaxis:{title:'Posição',...gridStyle},
+      yaxis:{title:'Passo',...gridStyle},
+      zaxis:{title:'Δ Probabilidade',...gridStyle},
+      camera:{eye:{x:1.6,y:-1.6,z:0.9}},
+      bgcolor:'transparent'
+    }
+  },{responsive:true});
+
+  // Std deviation over time
+  Plotly.newPlot('chartStd',[
+    {x:[],y:[],name:'σ Quântico',mode:'lines+markers',
+     line:{color:'#39d2c0',width:2},marker:{size:5,color:'#39d2c0'}},
+    {x:[],y:[],name:'σ Clássico',mode:'lines+markers',
+     line:{color:'#d29922',width:2,dash:'dash'},marker:{size:5,color:'#d29922'}}
+  ],{...dark,margin:{l:50,r:20,t:40,b:40},
+    title:{text:'Desvio Padrão (espalhamento) ao Longo dos Passos',font:{size:14}},
+    xaxis:{title:'Passo',...gridStyle},yaxis:{title:'Desvio Padrão',...gridStyle},
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)'}
+  },{responsive:true});
+}
+initCharts();
+
+socket.on('walk_update', d => {
+  const N = d.n_positions;
+  const positions = Array.from({length:N},(_,i)=>i);
+
+  stepArr.push(d.step);
+  qStdArr.push(d.q_std);
+  cStdArr.push(d.c_std);
+
+  // KPIs
+  document.getElementById('kpiStep').textContent = d.step;
+  document.getElementById('kpiMax').textContent = d.max_steps;
+  document.getElementById('kpiQStd').textContent = d.q_std;
+  document.getElementById('kpiCStd').textContent = d.c_std;
+  const speedup = d.c_std > 0 ? (d.q_std / d.c_std).toFixed(2) : '—';
+  document.getElementById('kpiSpeedup').textContent = speedup + 'x';
+
+  // Main chart
+  Plotly.react('chartMain',[
+    {x:positions,y:d.q_probs,name:'Quântico',type:'scatter',mode:'lines',
+     line:{color:'#39d2c0',width:2.5,shape:'spline'},fill:'tozeroy',fillcolor:'rgba(57,210,192,.1)'},
+    {x:positions,y:d.c_probs,name:'Clássico',type:'scatter',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash',shape:'spline'},fill:'tozeroy',fillcolor:'rgba(210,153,34,.06)'}
+  ],{...dark,margin:{l:50,r:20,t:50,b:50},
+    title:{text:'Distribuição de Probabilidade — Passo '+d.step,font:{size:15}},
+    xaxis:{title:'Posição',...gridStyle},
+    yaxis:{title:'Probabilidade',...gridStyle},
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)',font:{size:12}}
+  });
+
+  // Heatmaps + 3D surfaces
+  if(d.history_quantum){
+    const yLabels = d.history_quantum.map((_,i)=>''+(i+1));
+    Plotly.restyle('chartQuantumHeat',{z:[d.history_quantum],y:[yLabels]});
+    Plotly.restyle('chartClassicalHeat',{z:[d.history_classical],y:[yLabels]});
+
+    // 3D Surfaces
+    Plotly.restyle('chart3dQuantum',{z:[d.history_quantum]});
+    Plotly.restyle('chart3dClassical',{z:[d.history_classical]});
+
+    // 3D Difference scatter
+    const dx=[],dy=[],dz=[],dc=[];
+    for(let s=0;s<d.history_quantum.length;s++){
+      for(let p=0;p<N;p++){
+        const diff=d.history_quantum[s][p]-d.history_classical[s][p];
+        if(Math.abs(diff)>0.001){
+          dx.push(p); dy.push(s+1); dz.push(diff); dc.push(diff);
+        }
+      }
+    }
+    Plotly.restyle('chart3dDiff',{x:[dx],y:[dy],z:[dz],'marker.color':[dc]});
+  }
+
+  // Std chart
+  Plotly.react('chartStd',[
+    {x:stepArr,y:qStdArr,name:'σ Quântico',mode:'lines+markers',
+     line:{color:'#39d2c0',width:2},marker:{size:5,color:'#39d2c0'}},
+    {x:stepArr,y:cStdArr,name:'σ Clássico',mode:'lines+markers',
+     line:{color:'#d29922',width:2,dash:'dash'},marker:{size:5,color:'#d29922'}}
+  ],{...dark,margin:{l:50,r:20,t:40,b:40},
+    title:{text:'Desvio Padrão (espalhamento) ao Longo dos Passos',font:{size:14}},
+    xaxis:{title:'Passo',...gridStyle},yaxis:{title:'Desvio Padrão',...gridStyle},
+    legend:{x:0.01,y:0.98,bgcolor:'rgba(0,0,0,0.3)'}
+  });
+
+  // Footer
+  document.getElementById('footer').innerHTML =
+    'Passo <strong>'+d.step+'</strong>/'+d.max_steps+
+    ' | σ quântico: <strong style="color:#39d2c0">'+d.q_std+'</strong>'+
+    ' | σ clássico: <strong style="color:#d29922">'+d.c_std+'</strong>'+
+    ' | Speedup: <strong style="color:#3fb950">'+speedup+'x</strong>';
+
+  document.getElementById('statusText').textContent =
+    'Passo '+d.step+'/'+d.max_steps;
+});
+
+socket.on('walk_status', d => {
+  document.getElementById('statusText').textContent = d.msg;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'dot' + (d.running ? (d.paused ? ' paused' : ' running') : '');
+  updateButtons(d.running, d.paused);
+});
+
+socket.on('walk_finished', d => {
+  document.getElementById('statusText').textContent =
+    'Finalizado! '+d.steps+' passos simulados.';
+  document.getElementById('statusDot').className = 'dot';
+  updateButtons(false, false);
+});
+
+socket.on('walk_clear', () => {
+  stepArr=[]; qStdArr=[]; cStdArr=[];
+  initCharts();
+  document.getElementById('footer').innerHTML = 'Aguardando simulação...';
+  ['kpiStep'].forEach(id => document.getElementById(id).textContent='0');
+  ['kpiQStd','kpiCStd','kpiSpeedup'].forEach(id => document.getElementById(id).textContent='—');
+});
+
+function doStart(){
+  socket.emit('walk_start',{
+    steps:    +document.getElementById('inSteps').value,
+    shots:    +document.getElementById('inShots').value,
+    interval: +document.getElementById('inInterval').value
+  });
+}
+function doPause(){ socket.emit('walk_pause'); }
+function doStop() { socket.emit('walk_stop'); }
+function doReset(){ socket.emit('walk_reset'); }
+
+function updateButtons(running, paused){
+  document.getElementById('btnStart').disabled = running;
+  document.getElementById('btnPause').disabled = !running;
+  document.getElementById('btnStop').disabled  = !running;
+  document.getElementById('btnPause').textContent = paused ? '▶ Continuar' : '⏸ Pausar';
+  document.querySelectorAll('.controls input').forEach(i => i.disabled = running);
+}
+</script>
+</body>
+</html>

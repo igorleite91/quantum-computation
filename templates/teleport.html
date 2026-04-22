@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Teletransporte Quântico</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --card:      #1c2333;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --green:     #3fb950;
+    --red:       #f85149;
+    --orange:    #d29922;
+    --purple:    #bc8cff;
+    --cyan:      #39d2c0;
+    --pink:      #f778ba;
+    --teal:      #00d4aa;
+    --radius:    12px;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; overflow-x: hidden;
+  }
+
+  /* ── Nav ──  */
+  nav {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 24px; display: flex; gap: 0;
+  }
+  nav a {
+    color: var(--muted); text-decoration: none; padding: 12px 20px;
+    font-size: .85rem; font-weight: 600;
+    border-bottom: 2px solid transparent; transition: all .2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active { color: var(--teal); border-bottom-color: var(--teal); }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #161b22 0%, #0d2a2a 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px; display: flex; align-items: center;
+    justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    position: sticky; top: 0; z-index: 100; backdrop-filter: blur(12px);
+  }
+  header h1 {
+    font-size: 1.3rem; font-weight: 600;
+    background: linear-gradient(90deg, var(--teal), var(--cyan));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+  }
+
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .controls label { font-size: .8rem; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+  .controls input[type="number"] {
+    width: 72px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); padding: 5px 8px; font-size: .85rem;
+    text-align: center; transition: border-color .2s;
+  }
+  .controls input:focus { outline: none; border-color: var(--teal); }
+
+  .btn {
+    border: none; border-radius: 8px; padding: 7px 16px;
+    font-size: .85rem; font-weight: 600; cursor: pointer;
+    transition: all .2s; display: flex; align-items: center; gap: 5px;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn-start  { background: var(--green); color: #000; }
+  .btn-start:hover { background: #46d15a; }
+  .btn-pause  { background: var(--orange); color: #000; }
+  .btn-pause:hover { background: #e0a82e; }
+  .btn-stop   { background: var(--red); color: #fff; }
+  .btn-stop:hover  { background: #ff6b61; }
+  .btn-reset  { background: var(--border); color: var(--text); }
+  .btn-reset:hover { background: #444c56; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Status ── */
+  #statusBar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 8px 24px; font-size: .82rem; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #statusBar .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); transition: background .3s;
+  }
+  #statusBar .dot.running { background: var(--green); animation: pulse 1.5s infinite; }
+  #statusBar .dot.paused  { background: var(--orange); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Explain ── */
+  .explain {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin: 16px 24px 8px;
+    padding: 20px 24px; line-height: 1.7;
+  }
+  .explain h3 { margin-bottom: 8px; font-size: 1rem; }
+  .explain h3.intuit { color: var(--green); }
+  .explain h3.tech { color: var(--accent); }
+  .explain p { color: var(--muted); font-size: .88rem; }
+  .explain strong { color: var(--text); }
+  .explain .eq {
+    display: inline-block; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 10px; margin: 2px 4px; font-family: 'Consolas', monospace;
+    color: var(--teal); font-size: .85rem;
+  }
+  .explain + .explain { margin-top: 8px; }
+
+  /* ── Tooltip ── */
+  .tip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--border); color: var(--muted);
+    font-size: .65rem; font-weight: 700; cursor: help;
+    margin-left: 4px; position: relative; vertical-align: middle;
+    transition: background .2s, color .2s;
+  }
+  .tip:hover { background: var(--teal); color: #fff; }
+  .tip .tiptext {
+    visibility: hidden; opacity: 0;
+    position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+    background: #1c2333; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px;
+    font-size: .78rem; font-weight: 400; color: var(--text);
+    width: 260px; line-height: 1.5; text-align: left;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    z-index: 200; transition: opacity .2s;
+    text-transform: none; letter-spacing: normal;
+  }
+  .tip:hover .tiptext { visibility: visible; opacity: 1; }
+
+  /* ── KPI ── */
+  .kpi-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px; padding: 8px 24px 8px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 18px; text-align: center;
+    transition: border-color .3s, box-shadow .3s;
+  }
+  .kpi:hover { border-color: var(--teal); box-shadow: 0 0 20px rgba(0,212,170,.08); }
+  .kpi .value { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  .kpi .label {
+    font-size: .72rem; color: var(--muted); margin-top: 4px;
+    text-transform: uppercase; letter-spacing: .5px;
+  }
+  .kpi.teal   .value { color: var(--teal); }
+  .kpi.cyan   .value { color: var(--cyan); }
+  .kpi.purple .value { color: var(--purple); }
+  .kpi.green  .value { color: var(--green); }
+  .kpi.orange .value { color: var(--orange); }
+  .kpi.blue   .value { color: var(--accent); }
+
+  /* ── Charts ── */
+  .charts {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 12px; padding: 12px 24px 24px;
+  }
+  .chart-card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    transition: border-color .3s;
+  }
+  .chart-card:hover { border-color: var(--teal); }
+  .chart-card.full { grid-column: 1 / -1; }
+
+  #footer {
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding: 10px 24px; text-align: center;
+    font-size: .82rem; color: var(--muted); min-height: 42px;
+  }
+  #footer strong { color: var(--text); }
+
+  @media (max-width: 900px) { .charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a href="/">⚛ Grover</a>
+  <a href="/walk">🚶 Quantum Walk</a>
+  <a href="/bell">🔔 Bell Test</a>
+  <a href="/teleport" class="active">🌀 Teletransporte</a>
+</nav>
+
+<!-- Header -->
+<header>
+  <h1>🌀 Teletransporte Quântico</h1>
+  <div class="controls">
+    <label>Estados <input type="number" id="inStates" value="50" min="5" max="200"></label>
+    <label>Shots <input type="number" id="inShots" value="4096" min="256" step="512"></label>
+    <label>Intervalo (s) <input type="number" id="inInterval" value="0.4" min="0.1" step="0.1"></label>
+    <button class="btn btn-start" id="btnStart" onclick="doStart()">▶ Iniciar</button>
+    <button class="btn btn-pause" id="btnPause" onclick="doPause()" disabled>⏸ Pausar</button>
+    <button class="btn btn-stop"  id="btnStop"  onclick="doStop()"  disabled>⏹ Parar</button>
+    <button class="btn btn-reset" id="btnReset" onclick="doReset()">↻ Reset</button>
+  </div>
+</header>
+
+<!-- Status -->
+<div id="statusBar">
+  <span class="dot" id="statusDot"></span>
+  <span id="statusText">Pronto. Clique em Iniciar para teleportar estados aleatórios.</span>
+</div>
+
+<!-- Explanation: Intuitive -->
+<div class="explain">
+  <h3 class="intuit">🧠 Explicação Simples</h3>
+  <p>
+    Imagine que você tem uma <strong>esfera mágica</strong> apontando para alguma direção (seu estado quântico).
+    Você quer que um amigo do outro lado do mundo tenha uma esfera <strong>apontando exatamente igual</strong>,
+    mas as regras quânticas proíbem copiar — é o <strong>"teorema da não-clonagem"</strong>.
+    <br><br>
+    A solução? <strong>Teletransporte quântico!</strong> Você e seu amigo compartilham um par de partículas
+    emaranhadas (como um "canal secreto"). Você faz uma medição especial (Bell measurement) na sua esfera + sua
+    partícula emaranhada, e envia o resultado (2 bits clássicos) para seu amigo. Com essa informação,
+    ele ajusta a partícula dele e — <strong>magicamente</strong> — ela vira uma cópia perfeita da sua esfera original!
+    <br><br>
+    O estado original é <strong>destruído</strong> no processo (não viola relatividade — não é cópia, é transferência).
+    Cada bolinha no gráfico 3D abaixo é um estado que foi teleportado com sucesso!
+  </p>
+</div>
+
+<!-- Explanation: Technical -->
+<div class="explain">
+  <h3 class="tech">⚙️ Detalhes Técnicos</h3>
+  <p>
+    Protocolo: (1) Preparamos <span class="eq">|ψ⟩ = Ry(θ)Rz(φ)|0⟩</span> no qubit 0.
+    (2) Criamos par de Bell <span class="eq">|Φ+⟩</span> entre qubits 1,2 via H+CNOT.
+    (3) Medição de Bell nos qubits 0,1 (CNOT+H+medição).
+    (4) Correções condicionais no qubit 2: <span class="eq">X^(m1) Z^(m0)</span>.
+    (5) Medimos qubit 2 e comparamos a distribuição com a esperada.
+    A <strong>fidelidade</strong> mede quão bem o estado foi teleportado:
+    <span class="eq">F = (√(p0·q0) + √(p1·q1))²</span> onde p=esperado, q=medido. F=1 é perfeito.
+  </p>
+</div>
+
+<!-- KPI -->
+<div class="kpi-row">
+  <div class="kpi blue">
+    <div class="value" id="kpiIter">0</div>
+    <div class="label">Estado <span class="tip">?<span class="tiptext">Quantos estados quânticos aleatórios já foram teleportados. Cada um é um ponto diferente na esfera de Bloch.</span></span></div>
+  </div>
+  <div class="kpi teal">
+    <div class="value" id="kpiFidelity">—</div>
+    <div class="label">Fidelidade <span class="tip">?<span class="tiptext">Quão perfeita foi a última teleportação. F=1.0 significa cópia perfeita do estado. Valores acima de 0.9 são excelentes!</span></span></div>
+  </div>
+  <div class="kpi green">
+    <div class="value" id="kpiAvgFid">—</div>
+    <div class="label">Fid. Média <span class="tip">?<span class="tiptext">Média de todas as fidelidades até agora. Deve ficar alta (~0.95+), provando que o teletransporte funciona consistentemente.</span></span></div>
+  </div>
+  <div class="kpi purple">
+    <div class="value" id="kpiTheta">—</div>
+    <div class="label">θ (latitude) <span class="tip">?<span class="tiptext">Ângulo polar na esfera de Bloch. Define a "latitude" do estado: θ=0° é |0⟩ (polo norte), θ=180° é |1⟩ (polo sul).</span></span></div>
+  </div>
+  <div class="kpi orange">
+    <div class="value" id="kpiPhi">—</div>
+    <div class="label">φ (longitude) <span class="tip">?<span class="tiptext">Ângulo azimutal na esfera de Bloch. Define a "longitude" — a fase relativa entre |0⟩ e |1⟩. O que torna cada estado único.</span></span></div>
+  </div>
+  <div class="kpi cyan">
+    <div class="value" id="kpiTotal">0</div>
+    <div class="label">Total <span class="tip">?<span class="tiptext">Total de estados a serem teleportados. Configurável no campo "Estados" acima.</span></span></div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts">
+  <div class="chart-card full"><div id="chartFidelity" style="height:340px"></div></div>
+  <div class="chart-card"><div id="chartProbs" style="height:320px"></div></div>
+  <div class="chart-card"><div id="chartBell" style="height:320px"></div></div>
+  <div class="chart-card full"><div id="chartBloch" style="height:520px"></div></div>
+  <div class="chart-card full"><div id="chartFidHist" style="height:300px"></div></div>
+</div>
+
+<!-- Chart Guide -->
+<div class="explain">
+  <h3 class="intuit">📊 Guia dos Gráficos</h3>
+  <p>
+    <strong>Fidelidade ao Longo do Tempo:</strong> Cada ponto é uma teleportação. Quanto mais perto de 1.0, mais perfeita. A linha tracejada é a média corrente.<br>
+    <strong>Probabilidades:</strong> Compara o que era esperado (barras cheias) vs o que foi medido (barras listradas) para |0⟩ e |1⟩. Se conferem, a teleportação funcionou!<br>
+    <strong>Medição de Bell:</strong> Resultados da medição intermediária (00, 01, 10, 11). Devem ser ~25% cada — é o "canal" que transmite a informação clássica ao receptor.<br>
+    <strong>Esfera de Bloch 3D:</strong> Cada bolinha é um estado teleportado. A cor indica a fidelidade: verde = alta, vermelho = baixa. Uma esfera uniformemente coberta de bolinhas verdes = teleportação funcionando para qualquer estado!<br>
+    <strong>Histograma de Fidelidade:</strong> Distribuição de fidelidades. Se concentrado perto de 1.0, o protocolo é robusto.
+  </p>
+</div>
+
+<!-- Footer -->
+<div id="footer">Aguardando dados...</div>
+
+<script>
+const socket = io();
+const dark = {paper_bgcolor:'transparent', plot_bgcolor:'transparent', font:{color:'#e6edf3'}};
+const gridStyle = {gridcolor:'#30363d', zerolinecolor:'#30363d'};
+
+let fidArr=[], iterArr=[];
+
+function initCharts(){
+  // Fidelity over time
+  Plotly.newPlot('chartFidelity',[
+    {x:[],y:[],name:'Fidelidade',mode:'lines+markers',
+     line:{color:'#00d4aa',width:2},marker:{size:5,color:'#00d4aa'},
+     hovertemplate:'Estado %{x}<br>F=%{y:.4f}<extra></extra>'},
+    {x:[],y:[],name:'Média',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'}}
+  ],{...dark,margin:{l:55,r:20,t:45,b:45},
+    title:{text:'Fidelidade do Teletransporte — Cada Ponto é um Estado Teleportado',font:{size:14}},
+    xaxis:{title:'Estado #',...gridStyle},
+    yaxis:{title:'Fidelidade',range:[0,1.05],...gridStyle},
+    legend:{x:0.01,y:0.02,bgcolor:'rgba(0,0,0,0.3)'},
+    shapes:[{type:'line',x0:0,x1:200,y0:1,y1:1,line:{color:'#3fb950',width:1,dash:'dot'}}]
+  },{responsive:true});
+
+  // Expected vs Measured probs
+  Plotly.newPlot('chartProbs',[
+    {x:['|0⟩ esperado','|1⟩ esperado'],y:[0,0],name:'Esperado',type:'bar',
+     marker:{color:['#00d4aa','#00d4aa'],line:{color:'#fff',width:1}},opacity:0.8},
+    {x:['|0⟩ medido','|1⟩ medido'],y:[0,0],name:'Medido',type:'bar',
+     marker:{color:['#bc8cff','#bc8cff'],line:{color:'#fff',width:1},pattern:{shape:'/'}},opacity:0.8}
+  ],{...dark,margin:{l:50,r:20,t:45,b:40},
+    title:{text:'Esperado vs Medido',font:{size:13}},
+    xaxis:{...gridStyle},yaxis:{title:'Probabilidade',range:[0,1.05],...gridStyle},
+    barmode:'group'
+  },{responsive:true});
+
+  // Bell measurement outcomes
+  Plotly.newPlot('chartBell',[{
+    x:['|00⟩','|01⟩','|10⟩','|11⟩'],
+    y:[0,0,0,0],type:'bar',
+    marker:{color:['#58a6ff','#f778ba','#d29922','#39d2c0'],
+      line:{color:'#444',width:1}},
+    text:['0','0','0','0'],textposition:'outside',
+    textfont:{color:'#8b949e',size:11}
+  }],{...dark,margin:{l:50,r:20,t:45,b:40},
+    title:{text:'Medição de Bell (canal clássico)',font:{size:13}},
+    xaxis:{...gridStyle},yaxis:{title:'Contagem',...gridStyle}
+  },{responsive:true});
+
+  // Bloch sphere 3D
+  // Draw wireframe sphere
+  const u = [], v = [];
+  for(let i=0;i<=30;i++){ u.push(i/30*Math.PI); v.push(i/30*2*Math.PI); }
+  const sx=[],sy=[],sz=[];
+  for(const ui of u){ for(const vi of v){
+    sx.push(Math.sin(ui)*Math.cos(vi));
+    sy.push(Math.sin(ui)*Math.sin(vi));
+    sz.push(Math.cos(ui));
+  }}
+  Plotly.newPlot('chartBloch',[
+    // Sphere wireframe
+    {x:sx,y:sy,z:sz,mode:'markers',type:'scatter3d',name:'Esfera',
+     marker:{size:1,color:'rgba(88,166,255,0.08)'},hoverinfo:'skip',showlegend:false},
+    // Axes
+    {x:[-1.2,1.2],y:[0,0],z:[0,0],mode:'lines',type:'scatter3d',name:'X',
+     line:{color:'#f85149',width:3},showlegend:false,hoverinfo:'skip'},
+    {x:[0,0],y:[-1.2,1.2],z:[0,0],mode:'lines',type:'scatter3d',name:'Y',
+     line:{color:'#3fb950',width:3},showlegend:false,hoverinfo:'skip'},
+    {x:[0,0],y:[0,0],z:[-1.2,1.2],mode:'lines',type:'scatter3d',name:'Z',
+     line:{color:'#58a6ff',width:3},showlegend:false,hoverinfo:'skip'},
+    // Teleported states
+    {x:[],y:[],z:[],mode:'markers',type:'scatter3d',name:'Teleportados',
+     marker:{size:5,color:[],colorscale:[[0,'#f85149'],[0.5,'#d29922'],[1,'#00d4aa']],
+       cmin:0.5,cmax:1.0,
+       colorbar:{title:'Fid.',x:1.02,titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}},
+       opacity:0.9,line:{width:0.5,color:'rgba(255,255,255,0.2)'}},
+     hovertemplate:'x=%{x:.2f}<br>y=%{y:.2f}<br>z=%{z:.2f}<br>F=%{marker.color:.4f}<extra></extra>'}
+  ],{...dark,margin:{l:0,r:0,t:45,b:0},
+    title:{text:'Esfera de Bloch — Estados Teleportados',font:{size:14}},
+    scene:{
+      xaxis:{title:'X',range:[-1.3,1.3],...gridStyle},
+      yaxis:{title:'Y',range:[-1.3,1.3],...gridStyle},
+      zaxis:{title:'Z (|0⟩↑ |1⟩↓)',range:[-1.3,1.3],...gridStyle},
+      camera:{eye:{x:1.4,y:1.4,z:0.8}},
+      bgcolor:'transparent',
+      aspectmode:'cube'
+    }
+  },{responsive:true});
+
+  // Fidelity histogram
+  Plotly.newPlot('chartFidHist',[{
+    x:[],type:'histogram',
+    marker:{color:'#00d4aa',line:{color:'#0d1117',width:1}},
+    opacity:0.85,
+    xbins:{start:0,end:1.01,size:0.02}
+  }],{...dark,margin:{l:50,r:20,t:45,b:45},
+    title:{text:'Distribuição de Fidelidades — Onde se concentram?',font:{size:14}},
+    xaxis:{title:'Fidelidade',range:[0,1.05],...gridStyle},
+    yaxis:{title:'Contagem',...gridStyle},
+    shapes:[{type:'line',x0:1,x1:1,y0:0,y1:50,line:{color:'#3fb950',width:1.5,dash:'dot'}}]
+  },{responsive:true});
+}
+initCharts();
+
+socket.on('teleport_update', d => {
+  iterArr.push(d.iteration);
+  fidArr.push(d.fidelity);
+
+  // KPIs
+  document.getElementById('kpiIter').textContent = d.iteration+'/'+d.total;
+  document.getElementById('kpiFidelity').textContent = d.fidelity;
+  document.getElementById('kpiAvgFid').textContent = d.avg_fidelity;
+  document.getElementById('kpiTheta').textContent = d.theta_deg+'°';
+  document.getElementById('kpiPhi').textContent = d.phi_deg+'°';
+  document.getElementById('kpiTotal').textContent = d.total;
+
+  // Fidelity line
+  const avgLine = fidArr.map((_,i) => fidArr.slice(0,i+1).reduce((a,b)=>a+b,0)/(i+1));
+  Plotly.react('chartFidelity',[
+    {x:iterArr,y:fidArr,name:'Fidelidade',mode:'lines+markers',
+     line:{color:'#00d4aa',width:2},marker:{size:5,color:'#00d4aa',opacity:0.7},
+     hovertemplate:'Estado %{x}<br>F=%{y:.4f}<extra></extra>'},
+    {x:iterArr,y:avgLine,name:'Média ('+d.avg_fidelity+')',mode:'lines',
+     line:{color:'#d29922',width:2,dash:'dash'}}
+  ],{...dark,margin:{l:55,r:20,t:45,b:45},
+    title:{text:'Fidelidade do Teletransporte — Cada Ponto é um Estado Teleportado',font:{size:14}},
+    xaxis:{title:'Estado #',...gridStyle},
+    yaxis:{title:'Fidelidade',range:[0,1.05],...gridStyle},
+    legend:{x:0.01,y:0.02,bgcolor:'rgba(0,0,0,0.3)'},
+    shapes:[{type:'line',x0:0,x1:d.total+1,y0:1,y1:1,line:{color:'#3fb950',width:1,dash:'dot'}}]
+  });
+
+  // Probs
+  Plotly.react('chartProbs',[
+    {x:['|0⟩','|1⟩'],y:[d.exp_p0,d.exp_p1],name:'Esperado',type:'bar',
+     marker:{color:'#00d4aa',line:{color:'#fff',width:1}},opacity:0.85},
+    {x:['|0⟩','|1⟩'],y:[d.meas_p0,d.meas_p1],name:'Medido',type:'bar',
+     marker:{color:'#bc8cff',line:{color:'#fff',width:1}},opacity:0.85}
+  ],{...dark,margin:{l:50,r:20,t:45,b:40},
+    title:{text:'Esperado vs Medido | θ='+d.theta_deg+'° φ='+d.phi_deg+'°',font:{size:13}},
+    xaxis:{...gridStyle},yaxis:{title:'Probabilidade',range:[0,1.05],...gridStyle},
+    barmode:'group'
+  });
+
+  // Bell outcomes
+  const bo = d.bell_outcomes;
+  Plotly.restyle('chartBell',{
+    y:[[bo['00'],bo['01'],bo['10'],bo['11']]],
+    text:[[String(bo['00']),String(bo['01']),String(bo['10']),String(bo['11'])]]
+  });
+
+  // Bloch sphere — add new point
+  if(d.bloch_history){
+    const bx=d.bloch_history.map(h=>h.x);
+    const by=d.bloch_history.map(h=>h.y);
+    const bz=d.bloch_history.map(h=>h.z);
+    Plotly.restyle('chartBloch',{x:[bx],y:[by],z:[bz],'marker.color':[fidArr]},4);
+  }
+
+  // Histogram
+  Plotly.restyle('chartFidHist',{x:[fidArr]});
+
+  // Footer
+  const fColor = d.fidelity >= 0.9 ? '#00d4aa' : d.fidelity >= 0.7 ? '#d29922' : '#f85149';
+  document.getElementById('footer').innerHTML =
+    'Estado #'+d.iteration+' | θ='+d.theta_deg+'° φ='+d.phi_deg+'°'+
+    ' | Fidelidade: <strong style="color:'+fColor+'">'+d.fidelity+'</strong>'+
+    ' | Média: <strong>'+d.avg_fidelity+'</strong>';
+
+  document.getElementById('statusText').textContent =
+    'Estado '+d.iteration+'/'+d.total+' | Fidelidade: '+d.fidelity+' | Média: '+d.avg_fidelity;
+});
+
+socket.on('teleport_status', d => {
+  document.getElementById('statusText').textContent = d.msg;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'dot' + (d.running ? (d.paused ? ' paused' : ' running') : '');
+  updateButtons(d.running, d.paused);
+});
+
+socket.on('teleport_finished', d => {
+  document.getElementById('statusText').textContent =
+    'Finalizado! '+d.iterations+' estados teleportados — Fidelidade média: '+d.avg_fidelity;
+  document.getElementById('statusDot').className = 'dot';
+  updateButtons(false,false);
+});
+
+socket.on('teleport_clear', () => {
+  fidArr=[]; iterArr=[];
+  initCharts();
+  document.getElementById('footer').innerHTML = 'Aguardando dados...';
+  document.getElementById('kpiIter').textContent='0';
+  document.getElementById('kpiTotal').textContent='0';
+  ['kpiFidelity','kpiAvgFid','kpiTheta','kpiPhi'].forEach(id =>
+    document.getElementById(id).textContent='—');
+});
+
+function doStart(){
+  socket.emit('teleport_start',{
+    states:   +document.getElementById('inStates').value,
+    shots:    +document.getElementById('inShots').value,
+    interval: +document.getElementById('inInterval').value
+  });
+}
+function doPause(){ socket.emit('teleport_pause'); }
+function doStop() { socket.emit('teleport_stop'); }
+function doReset(){ socket.emit('teleport_reset'); }
+
+function updateButtons(running, paused){
+  document.getElementById('btnStart').disabled = running;
+  document.getElementById('btnPause').disabled = !running;
+  document.getElementById('btnStop').disabled  = !running;
+  document.getElementById('btnPause').textContent = paused ? '▶ Continuar' : '⏸ Pausar';
+  document.querySelectorAll('.controls input').forEach(i => i.disabled = running);
+}
+</script>
+</body>
+</html>

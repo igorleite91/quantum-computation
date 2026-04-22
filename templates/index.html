@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grover Quântico</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --card:      #1c2333;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --accent:    #58a6ff;
+    --green:     #3fb950;
+    --red:       #f85149;
+    --orange:    #d29922;
+    --purple:    #bc8cff;
+    --radius:    12px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #161b22 0%, #1a1f2e 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(12px);
+  }
+  header h1 {
+    font-size: 1.3rem;
+    font-weight: 600;
+    background: linear-gradient(90deg, var(--accent), var(--purple));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    white-space: nowrap;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .controls label {
+    font-size: .8rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .controls input[type="number"] {
+    width: 72px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 5px 8px;
+    font-size: .85rem;
+    text-align: center;
+    transition: border-color .2s;
+  }
+  .controls input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  .btn {
+    border: none;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font-size: .85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .2s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn:active { transform: scale(.96); }
+  .btn-start  { background: var(--green); color: #000; }
+  .btn-start:hover { background: #46d15a; }
+  .btn-pause  { background: var(--orange); color: #000; }
+  .btn-pause:hover { background: #e0a82e; }
+  .btn-stop   { background: var(--red); color: #fff; }
+  .btn-stop:hover  { background: #ff6b61; }
+  .btn-reset  { background: var(--border); color: var(--text); }
+  .btn-reset:hover { background: #444c56; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Status bar ── */
+  #statusBar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 24px;
+    font-size: .82rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #statusBar .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background .3s;
+  }
+  #statusBar .dot.running { background: var(--green); animation: pulse 1.5s infinite; }
+  #statusBar .dot.paused  { background: var(--orange); }
+  @keyframes pulse {
+    0%,100% { opacity: 1; }
+    50% { opacity: .4; }
+  }
+
+  /* ── KPI cards ── */
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    padding: 16px 24px 8px;
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    text-align: center;
+    transition: border-color .3s, box-shadow .3s;
+  }
+  .kpi:hover { border-color: var(--accent); box-shadow: 0 0 20px rgba(88,166,255,.08); }
+  .kpi .value {
+    font-size: 1.8rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .kpi .label {
+    font-size: .75rem;
+    color: var(--muted);
+    margin-top: 4px;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+  }
+  .kpi.green  .value { color: var(--green); }
+  .kpi.red    .value { color: var(--red); }
+  .kpi.blue   .value { color: var(--accent); }
+  .kpi.purple .value { color: var(--purple); }
+  .kpi.orange .value { color: var(--orange); }
+
+  /* ── Chart grid ── */
+  .charts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    padding: 12px 24px 24px;
+  }
+  .chart-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    transition: border-color .3s;
+  }
+  .chart-card:hover { border-color: var(--accent); }
+  .chart-card.full { grid-column: 1 / -1; }
+
+  /* ── Footer ── */
+  #footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 10px 24px;
+    text-align: center;
+    font-size: .82rem;
+    color: var(--muted);
+    min-height: 42px;
+  }
+  #footer strong { color: var(--text); }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .charts { grid-template-columns: 1fr; }
+  }
+
+  /* ── Nav ── */
+  nav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    gap: 0;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+    padding: 12px 20px;
+    font-size: .85rem;
+    font-weight: 600;
+    border-bottom: 2px solid transparent;
+    transition: all .2s;
+  }
+  nav a:hover { color: var(--text); }
+  nav a.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+
+  /* ── Tooltip ? ── */
+  .tip {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: var(--border); color: var(--muted);
+    font-size: .65rem; font-weight: 700; cursor: help;
+    margin-left: 4px; position: relative; vertical-align: middle;
+    transition: background .2s, color .2s;
+  }
+  .tip:hover { background: var(--accent); color: #fff; }
+  .tip .tiptext {
+    visibility: hidden; opacity: 0;
+    position: absolute; bottom: 130%; left: 50%; transform: translateX(-50%);
+    background: #1c2333; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px;
+    font-size: .78rem; font-weight: 400; color: var(--text);
+    width: 260px; line-height: 1.5; text-align: left;
+    box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    z-index: 200; transition: opacity .2s;
+    text-transform: none; letter-spacing: normal;
+  }
+  .tip:hover .tiptext { visibility: visible; opacity: 1; }
+
+  /* ── Explain blocks ── */
+  .explain {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); margin: 16px 24px 8px;
+    padding: 20px 24px; line-height: 1.7;
+  }
+  .explain h3 { margin-bottom: 8px; font-size: 1rem; }
+  .explain h3.tech { color: var(--accent); }
+  .explain h3.intuit { color: var(--green); }
+  .explain p { color: var(--muted); font-size: .88rem; }
+  .explain strong { color: var(--text); }
+  .explain .eq {
+    display: inline-block; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 6px;
+    padding: 2px 10px; margin: 2px 4px; font-family: 'Consolas', monospace;
+    color: var(--accent); font-size: .85rem;
+  }
+  .explain + .explain { margin-top: 8px; }
+</style>
+</head>
+<body>
+
+<!-- Nav -->
+<nav>
+  <a href="/" class="active">⚛ Grover</a>
+  <a href="/walk">🚶 Quantum Walk</a>
+  <a href="/bell">🔔 Bell Test</a>
+  <a href="/teleport">🌀 Teletransporte</a>
+</nav>
+
+<!-- Header -->
+<header>
+  <h1>⚛ Grover Quântico</h1>
+  <div class="controls">
+    <label>Duração (min) <input type="number" id="inDuration" value="120" min="1"></label>
+    <label>Shots <input type="number" id="inShots" value="1024" min="1" step="256"></label>
+    <label>Intervalo (s) <input type="number" id="inInterval" value="0.3" min="0.05" step="0.05"></label>
+    <button class="btn btn-start" id="btnStart" onclick="doStart()">▶ Iniciar</button>
+    <button class="btn btn-pause" id="btnPause" onclick="doPause()" disabled>⏸ Pausar</button>
+    <button class="btn btn-stop"  id="btnStop"  onclick="doStop()"  disabled>⏹ Parar</button>
+    <button class="btn btn-reset" id="btnReset" onclick="doReset()">↻ Reset</button>
+  </div>
+</header>
+
+<!-- Status -->
+<div id="statusBar">
+  <span class="dot" id="statusDot"></span>
+  <span id="statusText">Pronto. Configure e clique em Iniciar.</span>
+</div>
+
+<!-- Explanation: Intuitive -->
+<div class="explain">
+  <h3 class="intuit">🧠 Explicação Simples</h3>
+  <p>
+    Imagine uma <strong>lista telefônica com 8 nomes</strong>. Classicamente, você precisaria checar um por um até
+    encontrar quem procura — em média <strong>4 tentativas</strong>. O algoritmo de Grover faz uma mágica:
+    ele <strong>pergunta para todos ao mesmo tempo</strong> (superposição) e depois usa um truque
+    chamado <strong>"amplificação de amplitude"</strong> que é como gritar o nome certo mais alto a cada rodada.
+    Em <strong>uma única rodada</strong> com 8 itens, ele já acerta! É como se pudesse ouvir todos os nomes simultaneamente
+    e magicamente amplificasse o correto.
+  </p>
+</div>
+
+<!-- Explanation: Technical -->
+<div class="explain">
+  <h3 class="tech">⚙️ Detalhes Técnicos</h3>
+  <p>
+    O algoritmo usa <strong>3 qubits</strong> para representar 8 estados (2³ = 8). O circuito:
+    (1) aplica <strong>Hadamard</strong> em todos os qubits criando superposição uniforme <span class="eq">|ψ⟩ = 1/√8 Σ|x⟩</span>,
+    (2) aplica um <strong>oráculo</strong> que inverte a fase do estado alvo <span class="eq">|t⟩ → -|t⟩</span>,
+    (3) aplica o <strong>difusor de Grover</strong> (inversão sobre a média) que amplifica a amplitude do estado marcado.
+    Para N=8, uma única iteração dá probabilidade ~78% de medir o estado correto.
+    Complexidade: <span class="eq">O(√N)</span> vs <span class="eq">O(N)</span> clássico.
+  </p>
+</div>
+
+<!-- KPI -->
+<div class="kpi-row">
+  <div class="kpi blue">
+    <div class="value" id="kpiIter">0</div>
+    <div class="label">Iteração <span class="tip">?<span class="tiptext">Quantas vezes o circuito quântico já foi executado. Cada iteração escolhe um target aleatório e roda o algoritmo de Grover.</span></span></div>
+  </div>
+  <div class="kpi green">
+    <div class="value" id="kpiAcertos">0</div>
+    <div class="label">Acertos <span class="tip">?<span class="tiptext">O Grover "acertou" quando o estado mais medido (mais provável) coincidiu com o target escolhido. Mostra que a amplificação funcionou!</span></span></div>
+  </div>
+  <div class="kpi red">
+    <div class="value" id="kpiErros">0</div>
+    <div class="label">Erros <span class="tip">?<span class="tiptext">Quando o ruído quântico ou a probabilidade fizeram o estado mais medido não ser o target. Acontece ~22% do tempo para N=8.</span></span></div>
+  </div>
+  <div class="kpi purple">
+    <div class="value" id="kpiTaxa">0%</div>
+    <div class="label">Taxa <span class="tip">?<span class="tiptext">Porcentagem de acertos. Espere algo próximo de 78% — é o limite teórico do Grover com 1 iteração em 3 qubits.</span></span></div>
+  </div>
+  <div class="kpi orange">
+    <div class="value" id="kpiTarget">—</div>
+    <div class="label">Último Target <span class="tip">?<span class="tiptext">O "item procurado" desta rodada. É um número de 0 a 7 (em binário 000 a 111). O Grover tenta encontrar este estado.</span></span></div>
+  </div>
+</div>
+
+<!-- Charts -->
+<div class="charts">
+  <div class="chart-card full"><div id="chartLine" style="height:320px"></div></div>
+  <div class="chart-card"><div id="chartPie" style="height:310px"></div></div>
+  <div class="chart-card"><div id="chartCurrent" style="height:310px"></div></div>
+  <div class="chart-card full"><div id="chartAccum" style="height:320px"></div></div>
+  <div class="chart-card full"><div id="chartHeat" style="height:360px"></div></div>
+</div>
+
+<!-- Chart explanations -->
+<div class="explain">
+  <h3 class="intuit">📊 Guia dos Gráficos</h3>
+  <p>
+    <strong>Acertos vs Erros:</strong> Conta acumulada. Se Grover funciona, a linha verde sobe muito mais rápido que a vermelha.<br>
+    <strong>Pizza:</strong> Proporção visual — espere ~78% verde.<br>
+    <strong>Iteração Atual:</strong> Barras de quantas vezes cada estado (000 a 111) foi medido nesta rodada. A barra do target deve ser a mais alta.<br>
+    <strong>Acumulada:</strong> Soma de TODAS as medições de todas as rodadas. A distribuição fica uniforme porque o target muda a cada rodada.<br>
+    <strong>Heatmap:</strong> Mapa de calor mostrando como a probabilidade de cada estado muda ao longo das iterações. Cores quentes = alta probabilidade.
+  </p>
+</div>
+
+<!-- Footer -->
+<div id="footer">Aguardando dados...</div>
+
+<script>
+const socket = io();
+const STATES = ['000','001','010','011','100','101','110','111'];
+const dark = {paper_bgcolor:'transparent', plot_bgcolor:'transparent', font:{color:'#e6edf3'}};
+const gridStyle = {gridcolor:'#30363d', zerolinecolor:'#30363d'};
+
+// ── Data arrays ──
+let iterArr=[], acertosArr=[], errosArr=[];
+
+// ── Plotly init ──
+function initCharts(){
+  Plotly.newPlot('chartLine',[
+    {x:[],y:[],name:'Acertos',mode:'lines',line:{color:'#3fb950',width:2},fill:'tozeroy',fillcolor:'rgba(63,185,80,.08)'},
+    {x:[],y:[],name:'Erros',mode:'lines',line:{color:'#f85149',width:2},fill:'tozeroy',fillcolor:'rgba(248,81,73,.08)'}
+  ],{...dark,margin:{l:50,r:20,t:40,b:40},title:{text:'Acertos vs Erros Acumulados',font:{size:14}},
+    xaxis:{title:'Iteração',...gridStyle},yaxis:{title:'Quantidade',...gridStyle},legend:{x:0,y:1}},{responsive:true});
+
+  Plotly.newPlot('chartPie',[{
+    values:[1,1],labels:['Acertos','Erros'],type:'pie',
+    marker:{colors:['#3fb950','#f85149']},hole:.45,
+    textinfo:'percent+label',textfont:{size:12,color:'#e6edf3'},
+    hoverinfo:'label+value+percent'
+  }],{...dark,margin:{l:10,r:10,t:40,b:10},title:{text:'Proporção',font:{size:14}},
+    showlegend:false},{responsive:true});
+
+  Plotly.newPlot('chartCurrent',[{
+    x:STATES,y:Array(8).fill(0),type:'bar',
+    marker:{color:Array(8).fill('#bc8cff'),line:{color:'#444',width:1}},
+    hovertemplate:'%{x}: %{y}<extra></extra>'
+  }],{...dark,margin:{l:50,r:20,t:40,b:40},title:{text:'Iteração Atual',font:{size:14}},
+    xaxis:{title:'Estado',...gridStyle},yaxis:{title:'Contagem',...gridStyle}},{responsive:true});
+
+  Plotly.newPlot('chartAccum',[{
+    x:STATES,y:Array(8).fill(0),type:'bar',
+    marker:{color:Array(8).fill('#58a6ff'),line:{color:'#444',width:1}},
+    text:Array(8).fill('0'),textposition:'outside',textfont:{color:'#8b949e',size:10},
+    hovertemplate:'%{x}: %{y}<extra></extra>'
+  }],{...dark,margin:{l:50,r:20,t:40,b:50},title:{text:'Distribuição Acumulada',font:{size:14}},
+    xaxis:{title:'Estado',...gridStyle},yaxis:{title:'Contagem Total',...gridStyle}},{responsive:true});
+
+  Plotly.newPlot('chartHeat',[{
+    z:[],x:STATES,y:[],type:'heatmap',
+    colorscale:[[0,'#0d1117'],[0.25,'#161b55'],[0.5,'#58a6ff'],[0.75,'#bc8cff'],[1,'#f85149']],
+    colorbar:{title:'Prob.',titlefont:{color:'#8b949e'},tickfont:{color:'#8b949e'}},
+    hovertemplate:'Estado %{x}<br>Iter %{y}<br>Prob: %{z:.3f}<extra></extra>'
+  }],{...dark,margin:{l:60,r:20,t:40,b:50},title:{text:'Heatmap — Evolução das Probabilidades',font:{size:14}},
+    xaxis:{title:'Estado Quântico',...gridStyle},yaxis:{title:'Iteração',...gridStyle}},{responsive:true});
+}
+initCharts();
+
+// ── Socket events ──
+socket.on('update', d => {
+  iterArr.push(d.iteration);
+  acertosArr.push(d.acertos);
+  errosArr.push(d.erros);
+
+  // KPIs
+  document.getElementById('kpiIter').textContent = d.iteration;
+  document.getElementById('kpiAcertos').textContent = d.acertos;
+  document.getElementById('kpiErros').textContent = d.erros;
+  document.getElementById('kpiTaxa').textContent = d.taxa+'%';
+  document.getElementById('kpiTarget').textContent = d.target+' ('+d.target_bin+')';
+
+  // Line chart
+  Plotly.extendTraces('chartLine',{x:[[d.iteration],[d.iteration]],y:[[d.acertos],[d.erros]]},[0,1]);
+
+  // Pie
+  Plotly.restyle('chartPie',{values:[[d.acertos,d.erros]]});
+
+  // Current iteration bars
+  const curColors = STATES.map((_,i) => i===d.target ? '#f85149' : '#bc8cff');
+  Plotly.restyle('chartCurrent',{y:[d.current_counts],'marker.color':[curColors]});
+  Plotly.relayout('chartCurrent',{title:{text:'Iteração '+d.iteration+' | Target: '+d.target+' ('+d.target_bin+')',font:{size:14}}});
+
+  // Accumulated bars
+  const accColors = STATES.map((_,i) => i===d.target ? '#d29922' : '#58a6ff');
+  const accTexts = d.accumulated.map(String);
+  Plotly.restyle('chartAccum',{y:[d.accumulated],'marker.color':[accColors],text:[accTexts]});
+
+  // Heatmap
+  if(d.recent_distributions && d.recent_distributions.length){
+    const z = d.recent_distributions.map(r=>r.probs);
+    const yLabels = d.recent_distributions.map(r=>'#'+r.iter);
+    Plotly.restyle('chartHeat',{z:[z],y:[yLabels]});
+  }
+
+  // Footer
+  const res = d.acerto ? '<strong style="color:#3fb950">ACERTO</strong>' : '<strong style="color:#f85149">ERRO</strong>';
+  document.getElementById('footer').innerHTML =
+    'Target='+d.target+' ('+d.target_bin+') | Grover: '+d.guess+' ('+d.guess_bin+') | '+res+
+    ' | Rodadas: '+d.iteration+' | Acertos: '+d.acertos+' | Erros: '+d.erros;
+
+  // Status
+  document.getElementById('statusText').textContent =
+    'Iteração '+d.iteration+' | Taxa: '+d.taxa+'% | '+d.elapsed+' min decorridos | '+d.remaining+' min restantes';
+});
+
+socket.on('status', d => {
+  document.getElementById('statusText').textContent = d.msg;
+  const dot = document.getElementById('statusDot');
+  dot.className = 'dot' + (d.running ? (d.paused ? ' paused' : ' running') : '');
+  updateButtons(d.running, d.paused);
+});
+
+socket.on('finished', d => {
+  document.getElementById('statusText').textContent =
+    'Finalizado! '+d.iteration+' iterações em '+d.elapsed.toFixed(1)+' min — Taxa: '+d.taxa.toFixed(1)+'%';
+  document.getElementById('statusDot').className = 'dot';
+  updateButtons(false, false);
+});
+
+socket.on('clear', () => {
+  iterArr=[]; acertosArr=[]; errosArr=[];
+  initCharts();
+  document.getElementById('footer').innerHTML = 'Aguardando dados...';
+  ['kpiIter','kpiAcertos','kpiErros'].forEach(id => document.getElementById(id).textContent='0');
+  document.getElementById('kpiTaxa').textContent='0%';
+  document.getElementById('kpiTarget').textContent='—';
+});
+
+// ── Controls ──
+function doStart(){
+  socket.emit('start',{
+    duration: +document.getElementById('inDuration').value,
+    shots:    +document.getElementById('inShots').value,
+    interval: +document.getElementById('inInterval').value
+  });
+}
+function doPause(){ socket.emit('pause'); }
+function doStop() { socket.emit('stop'); }
+function doReset(){ socket.emit('reset'); }
+
+function updateButtons(running, paused){
+  document.getElementById('btnStart').disabled = running;
+  document.getElementById('btnPause').disabled = !running;
+  document.getElementById('btnStop').disabled  = !running;
+  document.getElementById('btnPause').textContent = paused ? '▶ Continuar' : '⏸ Pausar';
+  document.querySelectorAll('.controls input').forEach(i => i.disabled = running);
+}
+</script>
+</body>
+</html>
